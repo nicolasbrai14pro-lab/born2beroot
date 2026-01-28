@@ -1,0 +1,439 @@
+================================================================================
+                         BORN2BEROOT - GUIDE COMPLET
+                              Version Debian 12
+================================================================================
+
+Ce guide te permettra de realiser le projet Born2beRoot etape par etape.
+A faire sur les PCs de 42 avec VirtualBox.
+
+================================================================================
+                          PARTIE 1 : INSTALLATION
+================================================================================
+
+1. TELECHARGEMENT DE DEBIAN
+---------------------------
+- Va sur https://www.debian.org/download
+- Telecharge la derniere version stable (ISO netinst amd64)
+- Stocke l'ISO dans goinfre ou sgoinfre
+
+2. CREATION DE LA VM DANS VIRTUALBOX
+------------------------------------
+- Ouvre VirtualBox
+- Clic "Nouvelle"
+- Nom: nbrai42 (ex: nico42)
+- Type: Linux
+- Version: Debian (64-bit)
+- Memoire: 1024 MB minimum
+- Disque dur: Creer un disque dur virtuel maintenant
+- Type: VDI
+- Dynamiquement alloue
+- Taille: 8 GB minimum (30 GB pour bonus)
+
+3. CONFIGURATION VM
+-------------------
+- Parametres > Stockage > Controleur IDE > Disque vide
+- Clic sur l'icone CD > Choisir un fichier de disque
+- Selectionne l'ISO Debian telecharge
+
+4. INSTALLATION DEBIAN
+----------------------
+- Demarre la VM
+- Choisis "Install" (pas graphique!)
+- Langue: English
+- Location: ton pays
+- Keyboard: ton clavier
+- Hostname: nbrai42 (ex: nico42)
+- Domain: laisser vide
+- Root password: choisis un mot de passe fort (note-le!)
+- Nom complet utilisateur: ton prenom
+- Username: nbrai (ex: nico)
+- User password: mot de passe fort different du root
+
+================================================================================
+                       PARTIE 2 : PARTITIONNEMENT LVM
+================================================================================
+
+1. METHODE DE PARTITIONNEMENT
+-----------------------------
+- Choisis "Manual"
+- Selectionne ton disque
+- Cree une nouvelle table de partition vide
+
+2. CREATION DES PARTITIONS
+--------------------------
+a) Partition /boot (non chiffree):
+   - Cree une nouvelle partition
+   - Taille: 500 MB
+   - Type: Primary
+   - Location: Beginning
+   - Use as: Ext4
+   - Mount point: /boot
+   - Bootable flag: on
+
+b) Partition chiffree (reste du disque):
+   - Cree une nouvelle partition
+   - Taille: espace restant
+   - Type: Logical
+   - Use as: physical volume for encryption
+   - Done setting up the partition
+
+3. CONFIGURATION DU CHIFFREMENT
+-------------------------------
+- Configure encrypted volumes
+- Create encrypted volumes
+- Selectionne la partition logique
+- Done setting up the partition
+- Finish
+- Yes (effacer les donnees)
+- Entre ta passphrase de chiffrement (note-la!)
+
+4. CONFIGURATION LVM
+--------------------
+- Configure the Logical Volume Manager
+- Create volume group
+- Nom: nbrai-vg (ex: nico-vg)
+- Selectionne la partition chiffree
+
+Cree les logical volumes:
+- Create logical volume > nbrai-vg > root > 2.8G
+- Create logical volume > nbrai-vg > swap > 1G
+- Create logical volume > nbrai-vg > home > reste
+
+5. ASSIGNATION DES POINTS DE MONTAGE
+------------------------------------
+Pour chaque LV:
+- Selectionne le LV
+- Use as: Ext4 (ou swap pour swap)
+- Mount point: / ou /home ou swap area
+- Done
+
+Termine le partitionnement et ecris les changements.
+
+================================================================================
+                    PARTIE 3 : CONFIGURATION POST-INSTALL
+================================================================================
+
+1. PREMIER BOOT
+---------------
+- Entre ta passphrase de chiffrement
+- Connecte-toi en root
+
+2. MISE A JOUR DU SYSTEME
+-------------------------
+apt update
+apt upgrade -y
+
+3. INSTALLATION DES PAQUETS ESSENTIELS
+--------------------------------------
+apt install sudo vim ufw openssh-server libpam-pwquality -y
+
+================================================================================
+                      PARTIE 4 : CONFIGURATION SSH
+================================================================================
+
+1. MODIFIER LA CONFIGURATION SSH
+--------------------------------
+vim /etc/ssh/sshd_config
+
+Modifie ces lignes:
+Port 4242
+PermitRootLogin no
+
+2. REDEMARRER SSH
+-----------------
+systemctl restart sshd
+systemctl enable sshd
+
+3. VERIFIER
+-----------
+systemctl status sshd
+
+================================================================================
+                      PARTIE 5 : CONFIGURATION UFW
+================================================================================
+
+1. ACTIVER UFW
+--------------
+ufw enable
+
+2. AUTORISER LE PORT 4242
+-------------------------
+ufw allow 4242
+
+3. VERIFIER
+-----------
+ufw status
+
+Resultat attendu:
+Status: active
+To                         Action      From
+--                         ------      ----
+4242                       ALLOW       Anywhere
+4242 (v6)                  ALLOW       Anywhere (v6)
+
+================================================================================
+                   PARTIE 6 : CONFIGURATION SUDO
+================================================================================
+
+1. CREER LE GROUPE sudo (normalement existe deja)
+-------------------------------------------------
+groupadd sudo
+
+2. AJOUTER TON USER AU GROUPE SUDO
+----------------------------------
+usermod -aG sudo nbrai
+
+3. CONFIGURATION SUDOERS
+------------------------
+visudo
+
+Ajoute ces lignes a la fin:
+
+Defaults        passwd_tries=3
+Defaults        badpass_message="Mot de passe incorrect. Reessaie!"
+Defaults        logfile="/var/log/sudo/sudo.log"
+Defaults        log_input, log_output
+Defaults        iolog_dir="/var/log/sudo"
+Defaults        requiretty
+Defaults        secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+
+4. CREER LE DOSSIER DE LOG
+--------------------------
+mkdir -p /var/log/sudo
+chmod 700 /var/log/sudo
+
+================================================================================
+                  PARTIE 7 : POLITIQUE DE MOT DE PASSE
+================================================================================
+
+1. MODIFIER /etc/login.defs
+---------------------------
+vim /etc/login.defs
+
+Modifie:
+PASS_MAX_DAYS   30
+PASS_MIN_DAYS   2
+PASS_WARN_AGE   7
+
+2. CONFIGURER PAM
+-----------------
+vim /etc/pam.d/common-password
+
+Trouve la ligne avec pam_pwquality.so et remplace-la par:
+password    requisite     pam_pwquality.so retry=3 minlen=10 ucredit=-1 lcredit=-1 dcredit=-1 maxrepeat=3 reject_username difok=7 enforce_for_root
+
+3. APPLIQUER AUX UTILISATEURS EXISTANTS
+---------------------------------------
+chage -M 30 -m 2 -W 7 root
+chage -M 30 -m 2 -W 7 nbrai
+
+4. CHANGER LES MOTS DE PASSE
+----------------------------
+passwd root
+passwd nbrai
+
+(Les nouveaux mots de passe doivent respecter la politique!)
+
+================================================================================
+                    PARTIE 8 : GROUPES UTILISATEUR
+================================================================================
+
+1. CREER LE GROUPE user42
+-------------------------
+groupadd user42
+
+2. AJOUTER TON USER AUX GROUPES
+-------------------------------
+usermod -aG user42 nbrai
+
+3. VERIFIER
+-----------
+groups nbrai
+
+Resultat: nbrai : nbrai sudo user42
+
+================================================================================
+                    PARTIE 9 : SCRIPT MONITORING
+================================================================================
+
+1. CREER LE SCRIPT
+------------------
+vim /usr/local/bin/monitoring.sh
+
+#!/bin/bash
+
+# Architecture
+ARCH=$(uname -a)
+
+# CPU physical
+PCPU=$(grep "physical id" /proc/cpuinfo | sort -u | wc -l)
+
+# vCPU
+VCPU=$(grep -c "^processor" /proc/cpuinfo)
+
+# Memory Usage
+MEM_TOTAL=$(free -m | awk '/Mem:/ {print $2}')
+MEM_USED=$(free -m | awk '/Mem:/ {print $3}')
+MEM_PERC=$(free | awk '/Mem:/ {printf("%.2f"), $3/$2*100}')
+
+# Disk Usage
+DISK_TOTAL=$(df -BG --total | awk '/total/ {print $2}' | tr -d 'G')
+DISK_USED=$(df -BG --total | awk '/total/ {print $3}' | tr -d 'G')
+DISK_PERC=$(df --total | awk '/total/ {print $5}')
+
+# CPU load
+CPU_LOAD=$(top -bn1 | grep "Cpu(s)" | awk '{print $2}' | cut -d'%' -f1)
+
+# Last boot
+LAST_BOOT=$(who -b | awk '{print $3, $4}')
+
+# LVM use
+LVM=$(lsblk | grep -q "lvm" && echo "yes" || echo "no")
+
+# TCP Connections
+TCP=$(ss -t | grep -c ESTAB)
+
+# User log
+USERS=$(who | wc -l)
+
+# Network
+IP=$(hostname -I | awk '{print $1}')
+MAC=$(ip link | grep -A1 "state UP" | grep link/ether | awk '{print $2}')
+
+# Sudo commands
+SUDO_CMD=$(grep -c "COMMAND" /var/log/sudo/sudo.log 2>/dev/null || echo "0")
+
+wall "	#Architecture: $ARCH
+	#CPU physical: $PCPU
+	#vCPU: $VCPU
+	#Memory Usage: ${MEM_USED}/${MEM_TOTAL}MB (${MEM_PERC}%)
+	#Disk Usage: ${DISK_USED}/${DISK_TOTAL}GB (${DISK_PERC})
+	#CPU load: ${CPU_LOAD}%
+	#Last boot: $LAST_BOOT
+	#LVM use: $LVM
+	#Connections TCP: $TCP ESTABLISHED
+	#User log: $USERS
+	#Network: IP $IP ($MAC)
+	#Sudo: $SUDO_CMD cmd"
+
+2. RENDRE EXECUTABLE
+--------------------
+chmod +x /usr/local/bin/monitoring.sh
+
+3. CONFIGURER CRON
+------------------
+crontab -e
+
+Ajoute cette ligne:
+*/10 * * * * /usr/local/bin/monitoring.sh
+
+================================================================================
+                       PARTIE 10 : APPARMOR
+================================================================================
+
+1. VERIFIER QU'APPARMOR EST ACTIF
+---------------------------------
+aa-status
+
+Si pas installe:
+apt install apparmor apparmor-utils -y
+systemctl enable apparmor
+systemctl start apparmor
+
+================================================================================
+                    PARTIE 11 : VERIFICATION FINALE
+================================================================================
+
+1. HOSTNAME
+-----------
+hostnamectl
+
+2. PARTITIONS
+-------------
+lsblk
+
+3. GROUPES
+----------
+groups nbrai
+
+4. UFW
+------
+ufw status
+
+5. SSH
+------
+systemctl status sshd
+
+6. POLITIQUE PASSWORD
+---------------------
+chage -l nbrai
+
+7. SUDO CONFIG
+--------------
+sudo cat /etc/sudoers.d/*
+
+8. CRON
+-------
+crontab -l
+
+================================================================================
+                     PARTIE 12 : SIGNATURE VM
+================================================================================
+
+1. ETEINS LA VM
+---------------
+shutdown now
+
+2. RECUPERE LA SIGNATURE
+------------------------
+Linux: sha1sum ~/VirtualBox\ VMs/nbrai42/nbrai42.vdi
+Mac: shasum ~/VirtualBox\ VMs/nbrai42/nbrai42.vdi
+
+3. CREE LE FICHIER
+------------------
+Cree signature.txt a la racine de ton repo git avec le hash.
+
+================================================================================
+                    COMMANDES UTILES POUR LA DEFENSE
+================================================================================
+
+# Verifier l'OS
+head -n 2 /etc/os-release
+
+# Verifier AppArmor
+aa-status
+
+# Verifier UFW
+ufw status
+
+# Verifier SSH
+systemctl status sshd
+ss -tunlp | grep 4242
+
+# Verifier les groupes d'un user
+groups username
+
+# Creer un nouvel utilisateur
+sudo adduser newuser
+
+# Ajouter a un groupe
+sudo usermod -aG groupname username
+
+# Changer le hostname
+sudo hostnamectl set-hostname newhostname
+
+# Verifier politique password
+chage -l username
+
+# Arreter cron temporairement
+sudo systemctl stop cron
+
+# Relancer cron
+sudo systemctl start cron
+
+# Voir les logs sudo
+sudo cat /var/log/sudo/sudo.log
+
+================================================================================
+                              BONNE CHANCE!
+================================================================================
